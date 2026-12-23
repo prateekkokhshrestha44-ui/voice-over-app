@@ -1,0 +1,193 @@
+"""Turns a script into speech on this Mac: Kokoro and Piper for ready-made voices, Chatterbox for your own. Nothing is sent online."""
+import json, os, re, subprocess, tempfile, threading
+import numpy as np, soundfile as sf
+
+LIB = os.environ.get('LIB', os.path.expanduser('~/lemo-opuscar'))
+HERE = os.path.dirname(os.path.abspath(__file__))
+MY_VOICE = os.path.join(HERE, 'my-voice', 'recording.wav')
+CLONE_PYTHON = os.path.join(HERE, '.venv/bin/python')
+LANGS = {'en': 'English', 'hi': 'Hindi', 'ne': 'Nepali'}
+_EN = [
+    ('bm_george', 'George', 'British man, calm'),
+    ('am_michael', 'Michael', 'American man, warm'),
+    ('bm_lewis', 'Lewis', 'British man, deep'),
+    ('am_fenrir', 'Fenrir', 'American man, lively'),
+    ('af_heart', 'Heart', 'American woman, warm'),
+    ('bf_emma', 'Emma', 'British woman, clear'),
+]
+_HI = [('hm_omega', 'Omega', 'man'), ('hm_psi', 'Psi', 'man'), ('hf_alpha', 'Alpha', 'woman'), ('hf_beta', 'Beta', 'woman')]
+_NE = [
+    ('ne-chitwan-0', 'Nepali voice 1', 'man'),
+    ('ne-google-8', 'Nepali voice 2', 'woman, lower'),
+    ('ne-google-14', 'Nepali voice 3', 'woman'),
+    ('ne-google-3', 'Nepali voice 4', 'woman, higher'),
+]
+VOICES = {'en': _EN, 'hi': _HI, 'ne': _NE}
+PARAGRAPH_PAUSE, SENTENCE_PAUSE, PART_PAUSE = 0.6, 0.18, 0.12
+MY_PARAGRAPH, MY_SENTENCE, MY_ELLIPSIS = 0.65, 0.4, 0.65      # own voice: the model rushes from one sentence to the next, so the app sets the pauses
+_model, _lock = None, threading.Lock()
+
+
+def split_script(text, limit=300):
+    """[(chunk, pause_after_seconds)]. Paragraphs split at blank lines or new lines; long ones at sentence ends."""
+    out = []
+    for para in (re.sub(r'\s+', ' ', p).strip() for p in text.splitlines()):
+        if not re.search(r'\w', para):
+            continue
+        pieces = []
+        for s in re.split(r'(?<=[.!?…।॥])["\')\]”’]*\s+', para):
+            while len(s) > limit:                      # one very long sentence: cut at a comma, else a space
+                cut = max(s.rfind(', ', 0, limit) + 1, 0) or s.rfind(' ', 0, limit)
+                cut = cut if cut > 0 else limit
+                pieces.append(s[:cut].strip()); s = s[cut:].strip()
+            if s:
+                pieces.append(s)
+        chunks = []
+        for s in pieces:                               # keep neighbours together: short sentences alone sound sing-song
+            if chunks and len(chunks[-1]) + len(s) + 1 <= limit:
+                chunks[-1] += ' ' + s
+            else:
+                chunks.append(s)
+        out += [(c, SENTENCE_PAUSE) for c in chunks[:-1]] + [(chunks[-1], PARAGRAPH_PAUSE)]
+    return out
+
+
+def split_own(text, limit=200):
+    """Like split_script, but one sentence per part, so each full stop gets a real pause. "..." makes a longer one."""
+    out = []
+    for para in text.splitlines():
+        parts = []
+        for bit in re.split(r'(?:\.{3,}|…)\s*', para):
+            sentences = [s for s in re.split(r'(?<=[.!?।॥])["\')\]”’]*\s+', re.sub(r'\s+', ' ', bit).strip()) if re.search(r'\w', s)]
+            for s in sentences:
+                pieces = split_script(s, limit)
+                parts += [[c, PART_PAUSE] for c, _ in pieces[:-1]] + [[pieces[-1][0], MY_SENTENCE]]
+            if sentences:                              # "..." follows (the end of the line is set below)
+                parts[-1][1] = MY_ELLIPSIS
+                if parts[-1][0][-1].isalnum(): parts[-1][0] += ','      # keep the voice up: the thought goes on
+        if parts:
+            parts[-1][1] = MY_PARAGRAPH
+            if parts[-1][0][-1] == ',': parts[-1][0] = parts[-1][0][:-1]
+            out += [tuple(p) for p in parts]
+    return out
+
+
+def check(text, voice, speed, lang='en', pauses=1.0):
+    """Returns a plain-language problem, or None."""
+    if not re.search(r'\w', text): return 'Please paste a script first.'
+    if lang not in LANGS: return 'Please choose a language from the list.'
+    deva = bool(re.search(r'[\u0900-\u097F]', text))
+    if lang == 'en' and deva: return 'This script has Hindi or Nepali text. Please change the language above.'
+    if lang != 'en' and not deva: return f'Please write the {LANGS[lang]} script in Devanagari letters, or change the language to English.'
+    if len(text) > 50000: return 'This script is very long. Please split it into parts of under 50,000 characters.'
+    if voice == 'me':
+        if not os.path.isfile(MY_VOICE): return 'Please record your voice first.'
+    elif voice not in {v[0] for v in VOICES[lang]}: return 'Please choose a voice from the list.'
+    if not 0.5 <= pauses <= 2: return 'Pauses must be between 0.5 and 2.'
+    if not 0.7 <= speed <= 1.3: return 'Speed must be between 0.7 and 1.3.'
+
+
+def model():
+    global _model
+    if _model is None:
+        import espeakng_loader
+        from kokoro_onnx import Kokoro
+        short = os.path.realpath(os.path.expanduser('~/.cache/lemo-opuscar/espeak-ng-data'))
+        if os.path.isdir(short): espeakng_loader.get_data_path = lambda: short
+        T = os.path.join(LIB, 'core/tts')
+        _model = Kokoro(os.path.join(T, 'kokoro-v1.0.onnx'), os.path.join(T, 'voices-v1.0.bin'))
+    return _model
+
+
+def trim(a, sr):
+    nz = np.where(np.abs(a) > np.abs(a).max() * .02)[0]
+    return a[max(0, nz[0] - int(.03 * sr)): nz[-1] + int(.08 * sr)] if len(nz) else a
+
+
+class Worker:
+    """Keeps a model that needs the app's own .venv running between parts, and closes it after 10 idle minutes to free memory."""
+    def __init__(self, script): self.script, self.proc, self.timer = script, None, None
+
+    def speak(self, **request):
+        if self.timer: self.timer.cancel()
+        if self.proc is None or self.proc.poll() is not None:
+            self.proc = subprocess.Popen([CLONE_PYTHON, os.path.join(HERE, self.script)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        fd, tmp = tempfile.mkstemp(suffix='.wav'); os.close(fd)
+        try:
+            self.proc.stdin.write(json.dumps({**request, 'out': tmp}) + '\n'); self.proc.stdin.flush()
+            reply = json.loads(self.proc.stdout.readline() or '{"ok": false, "error": "the voice model stopped"}')
+            if not reply['ok']: raise RuntimeError(reply['error'])
+            return sf.read(tmp, dtype='float32')
+        finally:
+            os.unlink(tmp)
+            self.timer = threading.Timer(600, self.close); self.timer.daemon = True; self.timer.start()
+
+    def close(self):
+        with _lock:
+            if self.proc: self.proc.stdin.close(); self.proc.wait(); self.proc = None
+
+
+clone, piper = Worker('clone_worker.py'), Worker('piper_worker.py')
+
+
+def save_recording(data):
+    """Stores a browser recording or an audio file as the voice to copy. The old one is deleted, but only once the new one is good. Returns a problem, or None."""
+    os.makedirs(os.path.dirname(MY_VOICE), exist_ok=True)
+    new = MY_VOICE[:-4] + '.new.wav'
+    # -t 30: the model learns from the first seconds only; loudnorm evens out quiet microphones
+    p = subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', 'pipe:0', '-vn', '-t', '30', '-ac', '1', '-af', 'highpass=f=70,loudnorm=I=-20', '-ar', '24000', new], input=data)
+    if p.returncode:
+        if os.path.exists(new): os.unlink(new)
+        return 'This recording could not be read. Please try again.'
+    a, sr = sf.read(new)
+    problem = None
+    if len(a) < 8 * sr: problem = 'That was too short. Please read for at least 10 seconds.'
+    elif np.abs(a).max() < .02: problem = 'The recording is silent. Please check the microphone.'
+    if problem: os.unlink(new); return problem
+    a = trim(a, sr)                                     # start at the first word: the model only studies the opening seconds
+    sf.write(new, a, sr)
+    with _lock:                                         # the new recording takes the old one's place; nothing older is kept
+        os.replace(new, MY_VOICE)
+        for f in os.listdir(os.path.dirname(MY_VOICE)):
+            if f != os.path.basename(MY_VOICE): os.unlink(os.path.join(os.path.dirname(MY_VOICE), f))
+
+
+def trim_own(a, sr):
+    """Own-voice parts end in breath and room noise that would add to the pause: cut to the speech itself."""
+    h = sr // 100; rms = np.array([np.sqrt((a[i:i + h] ** 2).mean()) for i in range(0, len(a) - h, h)])
+    loud = np.where(rms > rms.max() * .05)[0] if len(rms) else []
+    return a[max(0, loud[0] * h - int(.03 * sr)): (loud[-1] + 1) * h + int(.06 * sr)] if len(loud) else a
+
+
+def level(a):
+    """Own-voice parts come out at uneven loudness: bring each to the same level, with soft edges."""
+    loud = a[np.abs(a) > np.abs(a).max() * .05]
+    a = a * (0.1 / max(float(np.sqrt((loud ** 2).mean())), 1e-4)) if len(loud) else a.copy()
+    n = min(240, len(a) // 2); r = np.linspace(0, 1, n, dtype=np.float32)
+    a[:n] *= r; a[len(a) - n:] *= r[::-1]
+    return a
+
+
+def make(text, voice, speed, base, lang='en', pauses=1.0, progress=lambda done, total: None):
+    """Writes base.wav and base.mp3; returns the length in seconds."""
+    mine = voice == 'me'
+    chunks, audio, sr = split_own(text) if mine else split_script(text), [], 24000
+    with _lock:
+        progress(0, len(chunks))
+        for i, (chunk, pause) in enumerate(chunks):
+            if mine: a, sr = clone.speak(text=chunk, lang=lang, ref=MY_VOICE)
+            elif voice.startswith('ne-'): a, sr = piper.speak(text=chunk, voice=voice, speed=speed)
+            else: a, sr = model().create(chunk, voice=voice, speed=speed, lang=lang if lang != 'en' else 'en-gb' if voice[0] == 'b' else 'en-us')
+            audio.append(level(trim_own(a, sr)) if mine else trim(a, sr))
+            # own voice is stretched afterwards, so allow for that here and the pause stays as chosen
+            if i < len(chunks) - 1: audio.append(np.zeros(int(pause * pauses * (speed if mine else 1) * sr), dtype=np.float32))
+            progress(i + 1, len(chunks))
+    full = np.concatenate(audio)
+    peak = np.abs(full).max()
+    if peak > 0: full = full * (0.89 / peak)
+    sf.write(base + '.wav', full, sr)
+    if mine and speed != 1:                            # Chatterbox has no speed control: stretch without changing pitch
+        subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', base + '.wav', '-af', f'atempo={speed}', base + '.tmp.wav'], check=True)
+        os.replace(base + '.tmp.wav', base + '.wav')
+    subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', base + '.wav', '-b:a', '192k', base + '.mp3'], check=True)
+    return sf.info(base + '.wav').duration

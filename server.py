@@ -1,0 +1,106 @@
+"""Voice Over app: a small web page served only to this Mac. Run: sh start.command"""
+import json, os, re, sys, threading, time, traceback, uuid, webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import unquote
+import engine
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.join(HERE, 'outputs'); os.makedirs(OUT, exist_ok=True)
+PORT = int(os.environ.get('PORT', 8765))
+HOSTS = {f'localhost:{PORT}', f'127.0.0.1:{PORT}'}
+NAME = re.compile(r'[a-z0-9-]+\.(mp3|wav)')
+jobs = {}
+
+
+def run(job, text, voice, speed, lang, pauses):
+    try:
+        slug = '-'.join(re.findall(r'[a-z0-9]+', text.lower())[:5])[:40] or 'voice-over'
+        name = f"{time.strftime('%Y-%m-%d-%H%M%S')}-{slug}-{job['id'][:4]}"
+        secs = engine.make(text, voice, speed, os.path.join(OUT, name), lang, pauses,
+                           lambda d, t: job.update(done=d, total=t))
+        job.update(name=name, seconds=round(secs, 1), state='ready')
+    except Exception:
+        traceback.print_exc()
+        job.update(state='failed', error='Something went wrong while making the audio. The details are in the Terminal window.')
+
+
+class App(BaseHTTPRequestHandler):
+    def reply(self, code, body, kind='application/json', extra=()):
+        body = body if isinstance(body, bytes) else json.dumps(body).encode()
+        self.send_response(code)
+        for k, v in (('Content-Type', kind), ('Content-Length', len(body)), ('Cache-Control', 'no-store'), *extra):
+            self.send_header(k, str(v))
+        self.end_headers()
+        if self.command != 'HEAD': self.wfile.write(body)
+
+    def allowed(self):          # other websites open in the browser must not be able to use this app
+        origin = self.headers.get('Origin')
+        return self.headers.get('Host') in HOSTS and (not origin or origin.removeprefix('http://') in HOSTS)
+
+    def do_GET(self):
+        if not self.allowed(): return self.reply(403, {'error': 'Not allowed'})
+        path = unquote(self.path.split('?')[0])
+        if path == '/':
+            return self.reply(200, open(os.path.join(HERE, 'index.html'), 'rb').read(), 'text/html; charset=utf-8')
+        if path == '/api/voices':
+            return self.reply(200, {'mine': os.path.isfile(engine.MY_VOICE), 'langs': engine.LANGS, 'voices':
+                {l: [{'id': i, 'name': n, 'about': a} for i, n, a in v] for l, v in engine.VOICES.items()}})
+        if path == '/my-voice.wav' and os.path.isfile(engine.MY_VOICE):
+            return self.audio(engine.MY_VOICE)
+        if path.startswith('/api/jobs/'):
+            job = jobs.get(path.rsplit('/', 1)[1])
+            return self.reply(200, job) if job else self.reply(404, {'error': 'Not found'})
+        if path == '/api/recent':
+            names = sorted((f[:-4] for f in os.listdir(OUT) if f.endswith('.mp3')), reverse=True)
+            return self.reply(200, names[:10])
+        if path.startswith('/audio/') and NAME.fullmatch(path[7:]) and os.path.isfile(os.path.join(OUT, path[7:])):
+            return self.audio(os.path.join(OUT, path[7:]))
+        self.reply(404, {'error': 'Not found'})
+
+    do_HEAD = do_GET
+
+    def audio(self, name):      # browsers (Safari above all) need byte ranges to play and seek
+        data = open(name, 'rb').read()
+        kind = 'audio/mpeg' if name.endswith('mp3') else 'audio/wav'
+        m = re.fullmatch(r'bytes=(\d+)-(\d*)', self.headers.get('Range', ''))
+        if m and int(m[1]) < len(data):
+            a, b = int(m[1]), min(int(m[2] or len(data)), len(data) - 1)
+            return self.reply(206, data[a:b + 1], kind, [('Accept-Ranges', 'bytes'), ('Content-Range', f'bytes {a}-{b}/{len(data)}')])
+        self.reply(200, data, kind, [('Accept-Ranges', 'bytes')])
+
+    def do_POST(self):
+        if not self.allowed(): return self.reply(403, {'error': 'Not allowed'})
+        if self.path == '/api/my-voice':
+            size = int(self.headers.get('Content-Length', 0))
+            if size > 50_000_000: return self.reply(413, {'error': 'That file is too big. Please use a clip of about 20 seconds.'})
+            problem = engine.save_recording(self.rfile.read(size))
+            return self.reply(400, {'error': problem}) if problem else self.reply(200, {'ok': True})
+        if self.path != '/api/make': return self.reply(404, {'error': 'Not found'})
+        try:
+            size = int(self.headers.get('Content-Length', 0))
+            if size > 1_000_000: return self.reply(413, {'error': 'This script is too long.'})
+            d = json.loads(self.rfile.read(size))
+            text, voice, speed, lang, pauses = str(d['text']), str(d['voice']), float(d['speed']), str(d['lang']), float(d.get('pauses', 1))
+        except (ValueError, KeyError, TypeError):
+            return self.reply(400, {'error': 'The request was not understood.'})
+        problem = engine.check(text, voice, speed, lang, pauses)
+        if problem: return self.reply(400, {'error': problem})
+        job = jobs[uuid.uuid4().hex] = {'state': 'working', 'done': 0, 'total': 0}
+        job['id'] = next(k for k, v in jobs.items() if v is job)
+        threading.Thread(target=run, args=(job, text, voice, speed, lang, pauses), daemon=True).start()
+        self.reply(200, job)
+
+    def log_message(self, *a): pass
+
+
+if __name__ == '__main__':
+    url = f'http://localhost:{PORT}'
+    try:
+        srv = ThreadingHTTPServer(('127.0.0.1', PORT), App)
+    except OSError:
+        print('Voice Over is already running, or port', PORT, 'is in use. Opening', url)
+        webbrowser.open(url); sys.exit()
+    print(f'Voice Over is running at {url}\nKeep this window open while you use it. Press Control+C to stop.')
+    if '--no-open' not in sys.argv: webbrowser.open(url)
+    try: srv.serve_forever()
+    except KeyboardInterrupt: pass

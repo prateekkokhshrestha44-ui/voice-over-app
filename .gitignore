@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+.DS_Store
+
+# private: your voice and your voice overs
+my-voice/
+outputs/
+*.wav
+*.mp3
+
+# models, too big for git
+piper-voices/
+*.onnx
