@@ -1,8 +1,19 @@
-# Voice Over
+# Voice Over: free offline text to speech and voice cloning for Mac and Windows
 
-Paste a script, get an audio file. It is free, needs no API or account, and runs on your own computer. English, Hindi and Nepali, with ready-made voices or a copy of your own voice.
+Turn a script into a voice over on your own computer. This free text to speech (TTS) app reads **English, Hindi and Nepali** in ready-made voices, or in a copy of **your own voice**. There is no API key, no account, no subscription and no word limit to pay for, and it works offline after setup.
 
-## Install
+![Voice Over app: paste a script, choose a language and voice, and make a voice over](docs/voice-over-app-screenshot.jpg)
+
+## Features
+
+- **Script to voice over:** paste text, get an MP3 or WAV for YouTube videos, Shorts, Reels, lessons, presentations or podcasts.
+- **Voice cloning:** record about 20 seconds of yourself and the app reads scripts in your voice.
+- **Nepali text to speech:** four Nepali voices, one man and three women. **Hindi text to speech:** four voices. **English:** six voices, British and American.
+- **Control:** speed, length of pauses, and longer pauses with `...` or a new line.
+- **Private:** your scripts, recordings and voice overs stay on your computer.
+- **Simple setup:** one setup file for Mac and one for Windows.
+
+## Install on Mac or Windows
 
 You need about 8 GB of free space (Mac) or 12 GB (Windows). Setup downloads about 5 GB once. After that the app works offline.
 
@@ -31,7 +42,7 @@ A voice over you did not save disappears when the next one is ready.
 
 A new line, or `...`, makes a longer pause.
 
-### Your own voice
+### Clone your own voice
 
 Choose "My voice" and record yourself for about 20 seconds in a quiet room, or choose an audio file. **Only use your own voice, or a voice whose owner has agreed.**
 
@@ -43,6 +54,16 @@ Choose "My voice" and record yourself for about 20 seconds in a quiet room, or c
 ## Remove
 
 Delete this folder. The "My voice" model is in `.cache/huggingface/hub` in your user folder; delete the `chatterbox` and `S3Tokenizer` folders there.
+
+## Questions
+
+**Is it really free?** Yes. It runs open voice models on your computer, so there is nothing to pay for per word or per month.
+
+**Does it need the internet?** Only for setup. After that it works offline.
+
+**Can I use it for Nepali or Hindi videos?** Yes. Write the script in Devanagari letters and choose the language.
+
+**Does it work on Intel Macs, Linux or phones?** No. It needs an Apple-chip Mac or a 64-bit Windows PC.
 
 ## What it uses
 
