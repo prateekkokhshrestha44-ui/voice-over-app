@@ -25,7 +25,9 @@ If setup stops, read its last message and run it again. It keeps what it has alr
 The app opens in your browser at http://localhost:8765. Keep the black or white window open while you use it, and close it to stop.
 
 1. Paste a script and choose a language, voice, speed and pauses. Write Hindi and Nepali in Devanagari letters.
-2. Click "Make voice over". Play it, or save it as MP3 or WAV. Every file is also kept in `outputs/`.
+2. Click "Make voice over". Play it, then click Save MP3 or Save WAV if you want to keep it. Saved files go to your Downloads folder and stay in `outputs/`.
+
+A voice over you did not save disappears when the next one is ready.
 
 A new line, or `...`, makes a longer pause.
 
@@ -53,4 +55,4 @@ Delete this folder. The "My voice" model is in `.cache/huggingface/hub` in your 
 
 ## For developers
 
-`python test_engine.py` runs the quick tests and `python smoke_test.py --own` makes audio with every kind of voice, both with the Python in `.venv`. The "Setup test" workflow installs the app from scratch on a clean Mac and a clean Windows PC.
+`python test_engine.py` and `python test_server.py` run the quick tests and `python smoke_test.py --own` makes audio with every kind of voice, both with the Python in `.venv`. The "Setup test" workflow installs the app from scratch on a clean Mac and a clean Windows PC.

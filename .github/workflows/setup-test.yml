@@ -18,6 +18,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: ${{ matrix.setup }}
       - run: ${{ matrix.python }} test_engine.py
+      - run: ${{ matrix.python }} test_server.py
       - run: ${{ matrix.python }} smoke_test.py --own
       - name: The app starts and answers
         shell: bash

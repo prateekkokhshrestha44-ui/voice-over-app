@@ -5,19 +5,43 @@ from urllib.parse import unquote
 import engine
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(HERE, 'outputs'); os.makedirs(OUT, exist_ok=True)
+OUT = os.path.join(HERE, 'outputs')                    # saved voice overs
+NEW = os.path.join(OUT, 'unsaved'); os.makedirs(NEW, exist_ok=True)      # the latest one, until it is saved or replaced
 PORT = int(os.environ.get('PORT', 8765))
 HOSTS = {f'localhost:{PORT}', f'127.0.0.1:{PORT}'}
 NAME = re.compile(r'[a-z0-9-]+\.(mp3|wav)')
 jobs = {}
 
 
+def find(file):
+    return next((p for d in (OUT, NEW) if os.path.isfile(p := os.path.join(d, file))), None)
+
+
+def unsaved():
+    return [f for f in os.listdir(NEW) if NAME.fullmatch(f)]
+
+
+def keep(name):
+    """Saves a voice over: it moves out of the unsaved folder, so the next one does not delete it."""
+    for f in (name + '.mp3', name + '.wav'):
+        if os.path.isfile(os.path.join(NEW, f)): os.replace(os.path.join(NEW, f), os.path.join(OUT, f))
+    return find(name + '.mp3') is not None
+
+
+def forget(files):
+    for f in files:
+        try: os.unlink(os.path.join(NEW, f))
+        except OSError: pass                             # saved in the meantime, or still being played
+
+
 def run(job, text, voice, speed, lang, pauses):
     try:
+        old = unsaved()
         slug = '-'.join(re.findall(r'[a-z0-9]+', text.lower())[:5])[:40] or 'voice-over'
         name = f"{time.strftime('%Y-%m-%d-%H%M%S')}-{slug}-{job['id'][:4]}"
-        secs = engine.make(text, voice, speed, os.path.join(OUT, name), lang, pauses,
+        secs = engine.make(text, voice, speed, os.path.join(NEW, name), lang, pauses,
                            lambda d, t: job.update(done=d, total=t))
+        forget(old)                                      # only now that the new one is ready
         job.update(name=name, seconds=round(secs, 1), state='ready')
     except Exception:
         traceback.print_exc()
@@ -51,10 +75,10 @@ class App(BaseHTTPRequestHandler):
             job = jobs.get(path.rsplit('/', 1)[1])
             return self.reply(200, job) if job else self.reply(404, {'error': 'Not found'})
         if path == '/api/recent':
-            names = sorted((f[:-4] for f in os.listdir(OUT) if f.endswith('.mp3')), reverse=True)
-            return self.reply(200, names[:10])
-        if path.startswith('/audio/') and NAME.fullmatch(path[7:]) and os.path.isfile(os.path.join(OUT, path[7:])):
-            return self.audio(os.path.join(OUT, path[7:]))
+            files = [(f[:-4], saved) for d, saved in ((OUT, True), (NEW, False)) for f in os.listdir(d) if f.endswith('.mp3')]
+            return self.reply(200, [{'name': n, 'saved': s} for n, s in sorted(files, reverse=True)[:10]])
+        if path.startswith('/audio/') and NAME.fullmatch(path[7:]) and find(path[7:]):
+            return self.audio(find(path[7:]))
         self.reply(404, {'error': 'Not found'})
 
     do_HEAD = do_GET
@@ -75,6 +99,10 @@ class App(BaseHTTPRequestHandler):
             if size > 50_000_000: return self.reply(413, {'error': 'That file is too big. Please use a clip of about 20 seconds.'})
             problem = engine.save_recording(self.rfile.read(size))
             return self.reply(400, {'error': problem}) if problem else self.reply(200, {'ok': True})
+        if self.path.startswith('/api/save/'):
+            name = self.path[10:]
+            ok = NAME.fullmatch(name + '.mp3') and keep(name)
+            return self.reply(200, {'ok': True}) if ok else self.reply(404, {'error': 'This voice over is no longer there. A newer one replaced it.'})
         if self.path != '/api/make': return self.reply(404, {'error': 'Not found'})
         try:
             size = int(self.headers.get('Content-Length', 0))
