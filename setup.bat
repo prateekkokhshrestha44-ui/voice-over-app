@@ -11,6 +11,8 @@ set "UV_PYTHON_INSTALL_DIR=%CD%\.tools\python"
 set "UV_NO_MODIFY_PATH=1"
 set "UV_LINK_MODE=copy"
 set "PYTHONUTF8=1"
+rem a newer PowerShell can leave a setting behind that breaks the built-in one
+set "PSModulePath="
 set "UV=%UV_INSTALL_DIR%\uv.exe"
 echo.
 echo 1 of 4: Python

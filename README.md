@@ -1,39 +1,56 @@
 # Voice Over
 
-Paste a script, get an audio file. Runs on this Mac, free, no API, no internet needed.
+Paste a script, get an audio file. It is free, needs no API or account, and runs on your own computer. English, Hindi and Nepali, with ready-made voices or a copy of your own voice.
 
-1. Double-click `start.command` in Finder. The app opens in your browser at http://localhost:8765.
-2. Paste a script, choose a voice and speed, and click "Make voice over".
-3. Play it, or save it as MP3 or WAV. Every file is also kept in `outputs/`.
+## Install
 
-Keep the Terminal window open while using the app. Close it to stop.
-A new line in the script makes a longer pause.
+You need about 8 GB of free space (Mac) or 12 GB (Windows). Setup downloads about 5 GB once. After that the app works offline.
 
-Languages: English, Hindi and Nepali. Write Hindi and Nepali scripts in Devanagari letters.
+First get the files: on the GitHub page, click **Code**, then **Download ZIP**, and unzip it. Put the folder where you want to keep it, because it should not be moved after setup.
 
-## Your own voice
+### Mac (Apple chip, M1 or newer, macOS 14 or newer)
 
-Choose "My voice", then record yourself for about 20 seconds in a quiet room (or choose an audio file). Only use your own voice.
-The app copies how you sound, not the words, so read any text you like. Only the first 10 seconds shape the sound and rhythm most, so start at the pace you want.
-Pauses: each full stop gets a short pause, `...` and a new line get a longer one. The Pauses slider changes them all.
-It is slower than the ready-made voices, most of all the first time after starting. Write numbers as words.
-The model has no Nepali mode, so Nepali is read through its Hindi mode.
-Your recording stays in `my-voice/`. A new recording deletes the old one. Delete that folder to remove it.
+1. Open the Terminal app. Type `sh ` with a space after it, drag `setup.command` from the folder into the window, and press Return.
+2. When it says Voice Over is ready, open the app the same way with `start.command`. After the first time you can try double-clicking it. If macOS blocks it, use Terminal, or allow it in System Settings, Privacy & Security.
 
-## What it uses (all free, all on this Mac)
+### Windows (64-bit Windows 10 or 11, Intel or AMD)
 
-- Kokoro (Apache 2.0): English and Hindi voices, from the copy in `~/lemo-opuscar`; do not delete that folder.
-- Piper (GPL 3.0): Nepali voices in `piper-voices/`. Voice 1 was trained on CC0 recordings, voices 2 to 4 on CC BY-SA 4.0 recordings (openslr.org/43).
-- Chatterbox (MIT, converted by mlx-community): your own voice, in `~/.cache/huggingface`.
+1. Double-click `setup.bat`. If Windows shows a blue warning, click **More info**, then **Run anyway**.
+2. When it says Voice Over is ready, double-click `start.bat`.
 
-Tests: `~/lemo-opuscar/.venv/bin/python test_engine.py`
+If setup stops, read its last message and run it again. It keeps what it has already downloaded.
 
-## Setting it up on another Mac
+## Use
 
-This repository holds only the code. The models, your recording and your voice overs are not in it.
+The app opens in your browser at http://localhost:8765. Keep the black or white window open while you use it, and close it to stop.
 
-1. `brew install ffmpeg python`
-2. In this folder: `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt`
-3. Chatterbox: `.venv/bin/hf download mlx-community/chatterbox-fp16` and `.venv/bin/hf download mlx-community/S3TokenizerV2`
-4. Nepali voices: put `ne_NP-google-medium` and `ne_NP-chitwan-medium` (`.onnx` and `.onnx.json`) from huggingface.co/rhasspy/piper-voices in `piper-voices/`.
-5. Kokoro: needs a Python environment at `$LIB/.venv` with `kokoro-onnx==0.6.1` and `soundfile`, and `kokoro-v1.0.onnx` and `voices-v1.0.bin` in `$LIB/core/tts` (`LIB` is `~/lemo-opuscar` unless set).
+1. Paste a script and choose a language, voice, speed and pauses. Write Hindi and Nepali in Devanagari letters.
+2. Click "Make voice over". Play it, or save it as MP3 or WAV. Every file is also kept in `outputs/`.
+
+A new line, or `...`, makes a longer pause.
+
+### Your own voice
+
+Choose "My voice" and record yourself for about 20 seconds in a quiet room, or choose an audio file. **Only use your own voice, or a voice whose owner has agreed.**
+
+- The app copies how you sound, not the words, so read any text you like. The first 10 seconds matter most, so start at the pace you want.
+- It is slower than the ready-made voices, most of all the first time after starting. On a Windows PC without an NVIDIA graphics card it can be very slow.
+- Write numbers as words. Nepali is read through the model's Hindi mode, because it has no Nepali mode.
+- Your recording stays in `my-voice/` on your computer. A new recording deletes the old one.
+
+## Remove
+
+Delete this folder. The "My voice" model is in `.cache/huggingface/hub` in your user folder; delete the `chatterbox` and `S3Tokenizer` folders there.
+
+## What it uses
+
+| Part | For | License |
+| --- | --- | --- |
+| [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) | English and Hindi voices | Apache 2.0 |
+| [Piper](https://github.com/OHF-Voice/piper1-gpl) | Runs the Nepali voices | GPL 3.0 |
+| [Piper voices](https://huggingface.co/rhasspy/piper-voices) | Nepali voice 1 (trained on CC0 recordings), voices 2 to 4 (trained on [CC BY-SA 4.0 recordings](https://www.openslr.org/43/)) | See each voice's card |
+| [Chatterbox](https://github.com/resemble-ai/chatterbox) | "My voice" | MIT |
+
+## For developers
+
+`python test_engine.py` runs the quick tests and `python smoke_test.py --own` makes audio with every kind of voice, both with the Python in `.venv`. The "Setup test" workflow installs the app from scratch on a clean Mac and a clean Windows PC.
