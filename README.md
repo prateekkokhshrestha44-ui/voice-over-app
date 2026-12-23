@@ -74,6 +74,10 @@ Delete this folder. The "My voice" model is in `.cache/huggingface/hub` in your 
 | [Piper voices](https://huggingface.co/rhasspy/piper-voices) | Nepali voice 1 (trained on CC0 recordings), voices 2 to 4 (trained on [CC BY-SA 4.0 recordings](https://www.openslr.org/43/)) | See each voice's card |
 | [Chatterbox](https://github.com/resemble-ai/chatterbox) | "My voice" | MIT |
 
+## License
+
+The code in this repository is under the [MIT license](LICENSE). The voices and the software that setup downloads are not part of it and keep their own licenses, listed above. Nepali voices 2 to 4 need credit: "Google Nepali TTS data (CC BY-SA 4.0) and Hi-Fi TTS (CC BY 4.0)".
+
 ## For developers
 
 `python test_engine.py` and `python test_server.py` run the quick tests and `python smoke_test.py --own` makes audio with every kind of voice, both with the Python in `.venv`. The "Setup test" workflow installs the app from scratch on a clean Mac and a clean Windows PC.
