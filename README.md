@@ -36,7 +36,7 @@ A new line, or `...`, makes a longer pause.
 Choose "My voice" and record yourself for about 20 seconds in a quiet room, or choose an audio file. **Only use your own voice, or a voice whose owner has agreed.**
 
 - The app copies how you sound, not the words, so read any text you like. The first 10 seconds matter most, so start at the pace you want.
-- It is slower than the ready-made voices, most of all the first time after starting. On a Windows PC without an NVIDIA graphics card it can be very slow.
+- It is slower than the ready-made voices, most of all the first time after starting. On Windows it is very slow: a test PC took 2 to 3 minutes for one or two short sentences. It does not use the graphics card there.
 - Write numbers as words. Nepali is read through the model's Hindi mode, because it has no Nepali mode.
 - Your recording stays in `my-voice/` on your computer. A new recording deletes the old one.
 
