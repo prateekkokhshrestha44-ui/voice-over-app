@@ -1,4 +1,4 @@
-"""Voice Over app: a small web page served only to this Mac. Run: sh start.command"""
+"""Voice Over app: a small web page served only to this computer. Run start.command (Mac) or start.bat (Windows)."""
 import json, os, re, sys, threading, time, traceback, uuid, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote
@@ -21,7 +21,7 @@ def run(job, text, voice, speed, lang, pauses):
         job.update(name=name, seconds=round(secs, 1), state='ready')
     except Exception:
         traceback.print_exc()
-        job.update(state='failed', error='Something went wrong while making the audio. The details are in the Terminal window.')
+        job.update(state='failed', error='Something went wrong while making the audio. The details are in the window the app was started from.')
 
 
 class App(BaseHTTPRequestHandler):

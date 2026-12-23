@@ -1,11 +1,21 @@
-"""Turns a script into speech on this Mac: Kokoro and Piper for ready-made voices, Chatterbox for your own. Nothing is sent online."""
-import json, os, re, subprocess, tempfile, threading
+"""Turns a script into speech on this computer: Kokoro and Piper for ready-made voices, Chatterbox for your own. Nothing is sent online."""
+import json, os, re, shutil, subprocess, tempfile, threading
 import numpy as np, soundfile as sf
 
 LIB = os.environ.get('LIB', os.path.expanduser('~/lemo-opuscar'))
 HERE = os.path.dirname(os.path.abspath(__file__))
 MY_VOICE = os.path.join(HERE, 'my-voice', 'recording.wav')
-CLONE_PYTHON = os.path.join(HERE, '.venv/bin/python')
+WINDOWS = os.name == 'nt'
+def _python(env): return os.path.join(HERE, env, *(('Scripts', 'python.exe') if WINDOWS else ('bin', 'python')))
+MAIN_PYTHON = _python('.venv')
+CLONE_PYTHON = _python('.venv-voice') if WINDOWS else MAIN_PYTHON      # Windows needs older packages for this model
+KOKORO = os.path.join(HERE, 'models')                                  # setup puts the files here; else use Lemo-Opuscar's copy
+if not os.path.isfile(os.path.join(KOKORO, 'kokoro-v1.0.onnx')): KOKORO = os.path.join(LIB, 'core', 'tts')
+try:
+    import imageio_ffmpeg
+    FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
+except ImportError:
+    FFMPEG = shutil.which('ffmpeg') or 'ffmpeg'
 LANGS = {'en': 'English', 'hi': 'Hindi', 'ne': 'Nepali'}
 _EN = [
     ('bm_george', 'George', 'British man, calm'),
@@ -81,6 +91,7 @@ def check(text, voice, speed, lang='en', pauses=1.0):
     if lang != 'en' and not deva: return f'Please write the {LANGS[lang]} script in Devanagari letters, or change the language to English.'
     if len(text) > 50000: return 'This script is very long. Please split it into parts of under 50,000 characters.'
     if voice == 'me':
+        if not os.path.isfile(CLONE_PYTHON): return '"My voice" is not installed. Please run the setup file again.'
         if not os.path.isfile(MY_VOICE): return 'Please record your voice first.'
     elif voice not in {v[0] for v in VOICES[lang]}: return 'Please choose a voice from the list.'
     if not 0.5 <= pauses <= 2: return 'Pauses must be between 0.5 and 2.'
@@ -94,8 +105,7 @@ def model():
         from kokoro_onnx import Kokoro
         short = os.path.realpath(os.path.expanduser('~/.cache/lemo-opuscar/espeak-ng-data'))
         if os.path.isdir(short): espeakng_loader.get_data_path = lambda: short
-        T = os.path.join(LIB, 'core/tts')
-        _model = Kokoro(os.path.join(T, 'kokoro-v1.0.onnx'), os.path.join(T, 'voices-v1.0.bin'))
+        _model = Kokoro(os.path.join(KOKORO, 'kokoro-v1.0.onnx'), os.path.join(KOKORO, 'voices-v1.0.bin'))
     return _model
 
 
@@ -106,12 +116,12 @@ def trim(a, sr):
 
 class Worker:
     """Keeps a model that needs the app's own .venv running between parts, and closes it after 10 idle minutes to free memory."""
-    def __init__(self, script): self.script, self.proc, self.timer = script, None, None
+    def __init__(self, python, script): self.python, self.script, self.proc, self.timer = python, script, None, None
 
     def speak(self, **request):
         if self.timer: self.timer.cancel()
         if self.proc is None or self.proc.poll() is not None:
-            self.proc = subprocess.Popen([CLONE_PYTHON, os.path.join(HERE, self.script)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+            self.proc = subprocess.Popen([self.python, os.path.join(HERE, self.script)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         fd, tmp = tempfile.mkstemp(suffix='.wav'); os.close(fd)
         try:
             self.proc.stdin.write(json.dumps({**request, 'out': tmp}) + '\n'); self.proc.stdin.flush()
@@ -127,7 +137,7 @@ class Worker:
             if self.proc: self.proc.stdin.close(); self.proc.wait(); self.proc = None
 
 
-clone, piper = Worker('clone_worker.py'), Worker('piper_worker.py')
+clone, piper = Worker(CLONE_PYTHON, 'clone_worker.py'), Worker(MAIN_PYTHON, 'piper_worker.py')
 
 
 def save_recording(data):
@@ -135,7 +145,7 @@ def save_recording(data):
     os.makedirs(os.path.dirname(MY_VOICE), exist_ok=True)
     new = MY_VOICE[:-4] + '.new.wav'
     # -t 30: the model learns from the first seconds only; loudnorm evens out quiet microphones
-    p = subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', 'pipe:0', '-vn', '-t', '30', '-ac', '1', '-af', 'highpass=f=70,loudnorm=I=-20', '-ar', '24000', new], input=data)
+    p = subprocess.run([FFMPEG, '-y', '-loglevel', 'error', '-i', 'pipe:0', '-vn', '-t', '30', '-ac', '1', '-af', 'highpass=f=70,loudnorm=I=-20', '-ar', '24000', new], input=data)
     if p.returncode:
         if os.path.exists(new): os.unlink(new)
         return 'This recording could not be read. Please try again.'
@@ -187,7 +197,7 @@ def make(text, voice, speed, base, lang='en', pauses=1.0, progress=lambda done, 
     if peak > 0: full = full * (0.89 / peak)
     sf.write(base + '.wav', full, sr)
     if mine and speed != 1:                            # Chatterbox has no speed control: stretch without changing pitch
-        subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', base + '.wav', '-af', f'atempo={speed}', base + '.tmp.wav'], check=True)
+        subprocess.run([FFMPEG, '-y', '-loglevel', 'error', '-i', base + '.wav', '-af', f'atempo={speed}', base + '.tmp.wav'], check=True)
         os.replace(base + '.tmp.wav', base + '.wav')
-    subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', base + '.wav', '-b:a', '192k', base + '.mp3'], check=True)
+    subprocess.run([FFMPEG, '-y', '-loglevel', 'error', '-i', base + '.wav', '-b:a', '192k', base + '.mp3'], check=True)
     return sf.info(base + '.wav').duration

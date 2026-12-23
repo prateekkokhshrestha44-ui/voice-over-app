@@ -11,3 +11,8 @@ outputs/
 # models, too big for git
 piper-voices/
 *.onnx
+
+# made by setup
+.tools/
+.venv-voice/
+models/
