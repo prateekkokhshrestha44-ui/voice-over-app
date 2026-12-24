@@ -23,17 +23,34 @@ class T(unittest.TestCase):
     def test_new_recording_replaces_old(self):
         def tone(hz, secs):
             b = io.BytesIO(); sf.write(b, .3 * np.sin(np.arange(24000 * secs) * hz * 6.283 / 24000), 24000, format='WAV'); return b.getvalue()
-        real = engine.MY_VOICE
+        real = engine.MY_VOICES
         with tempfile.TemporaryDirectory() as d:
-            engine.MY_VOICE = os.path.join(d, 'my-voice', 'recording.wav')
-            read = lambda: open(engine.MY_VOICE, 'rb').read()
+            engine.MY_VOICES = d
+            read = lambda v='me', l='ne': open(engine.recording(v, l), 'rb').read()
+            files = lambda l='ne': sorted(os.listdir(os.path.join(d, l)))
             try:
-                self.assertIsNone(engine.save_recording(tone(200, 10))); first = read()
+                self.assertIsNone(engine.save_recording(tone(200, 10), 'ne')); first = read()
                 for bad in (tone(300, 3), b'not audio'):          # a failed attempt must not lose the good one
-                    self.assertTrue(engine.save_recording(bad)); self.assertEqual(read(), first)
-                self.assertIsNone(engine.save_recording(tone(400, 12))); self.assertNotEqual(read(), first)
-                self.assertEqual(os.listdir(os.path.dirname(engine.MY_VOICE)), ['recording.wav'])
-            finally: engine.MY_VOICE = real
+                    self.assertTrue(engine.save_recording(bad, 'ne')); self.assertEqual(read(), first)
+                self.assertIsNone(engine.save_recording(tone(400, 12), 'ne', 'नमस्ते')); second = read(); self.assertNotEqual(second, first)
+                self.assertEqual(files(), ['recording.txt', 'recording.wav'])
+                self.assertEqual(read(l='en'), second)                                 # borrowed until there is an English one
+                self.assertIsNone(engine.save_recording(tone(250, 10), 'en'))
+                self.assertNotEqual(read(l='en'), second); self.assertEqual(read(), second)          # each language keeps its own
+                v, problem = engine.save_voice('ne', '  Calm   voice '); self.assertIsNone(problem)
+                self.assertTrue(engine.save_voice('ne', 'calm voice')[1]); self.assertTrue(engine.save_voice('ne', ' ')[1]); self.assertTrue(engine.save_voice('hi', 'x')[1])
+                self.assertIsNone(engine.save_recording(tone(500, 10), 'ne'))
+                self.assertEqual(files(), sorted(['recording.wav', v[3:] + '.json', v[3:] + '.txt', v[3:] + '.wav']))
+                self.assertEqual(read(v), second); self.assertEqual(engine.saved_voices('ne'), [{'id': v, 'name': 'Calm voice'}])
+                for wrong in ('me', 'me-../../x', 'me-00000000'): self.assertFalse(engine.delete_voice('ne', wrong))
+                self.assertTrue(engine.delete_voice('ne', v)); self.assertEqual(files(), ['recording.wav'])
+            finally: engine.MY_VOICES = real
+    def test_nepali_needs_nepali(self):
+        real = engine.MY_VOICES
+        with tempfile.TemporaryDirectory() as d:
+            engine.MY_VOICES = d; os.makedirs(os.path.join(d, 'en')); open(os.path.join(d, 'en', 'recording.wav'), 'w').close()
+            try: self.assertIsNone(engine.recording('me', 'ne')); self.assertTrue(engine.recording('me', 'hi'))
+            finally: engine.MY_VOICES = real
     def test_devanagari(self):
         self.assertIsNone(engine.check('नमस्ते', 'ne-google-8', 1, 'ne'))
         c = engine.split_script('यो पहिलो वाक्य हो। यो दोस्रो हो।', 20)

@@ -7,7 +7,7 @@ Turn a script into a voice over on your own computer. This free text to speech (
 ## Features
 
 - **Script to voice over:** paste text, get an MP3 or WAV for YouTube videos, Shorts, Reels, lessons, presentations or podcasts.
-- **Voice cloning:** record about 20 seconds of yourself and the app reads scripts in your voice.
+- **Voice cloning in English, Hindi and Nepali:** record about 20 seconds of yourself and the app reads scripts in your voice. It keeps one recording for each language, and you can save voices by name.
 - **Nepali text to speech:** four Nepali voices, one man and three women. **Hindi text to speech:** four voices. **English:** six voices, British and American.
 - **Control:** speed, length of pauses, and longer pauses with `...` or a new line.
 - **Private:** your scripts, recordings and voice overs stay on your computer.
@@ -15,7 +15,7 @@ Turn a script into a voice over on your own computer. This free text to speech (
 
 ## Install on Mac or Windows
 
-You need about 8 GB of free space (Mac) or 12 GB (Windows). Setup downloads about 5 GB once. After that the app works offline.
+You need about 12 GB of free space (Mac) or 16 GB (Windows). Setup downloads about 6.5 GB (Mac) or 7.5 GB (Windows) once. After that the app works offline.
 
 First get the files: on the GitHub page, click **Code**, then **Download ZIP**, and unzip it. Put the folder where you want to keep it, because it should not be moved after setup.
 
@@ -46,14 +46,15 @@ A new line, or `...`, makes a longer pause.
 
 Choose "My voice" and record yourself for about 20 seconds in a quiet room, or choose an audio file. **Only use your own voice, or a voice whose owner has agreed.**
 
-- The app copies how you sound, not the words, so read any text you like. The first 10 seconds matter most, so start at the pace you want.
-- It is slower than the ready-made voices, most of all the first time after starting. On Windows it is very slow: a test PC took 2 to 3 minutes for one or two short sentences. It does not use the graphics card there.
-- Write numbers as words. Nepali is read through the model's Hindi mode, because it has no Nepali mode.
-- Your recording stays in `my-voice/` on your computer. A new recording deletes the old one.
+- Record in the language of your script. The app keeps a separate recording for each language. Nepali needs a Nepali recording; English and Hindi can borrow another one until you record.
+- The app copies your energy too. A calm recording gives a sleepy voice, so read a little livelier than feels normal. You can read any text you like; paste it in the box first, because Nepali works best when the app knows the words.
+- A new recording replaces the last one in that language. To keep a voice, type a name and press "Save voice". The "Saved voices" list is where you use or delete them.
+- It is slower than the ready-made voices: about 15 to 30 seconds for each sentence on an M1 Mac. On Windows it is much slower and can take a few minutes for a sentence, because it does not use the graphics card there.
+- Your recordings stay in `my-voice/` on your computer.
 
 ## Remove
 
-Delete this folder. The "My voice" model is in `.cache/huggingface/hub` in your user folder; delete the `chatterbox` and `S3Tokenizer` folders there.
+Delete this folder. On Windows, the English and Hindi "My voice" model is in `.cache\huggingface\hub` in your user folder; delete the `chatterbox` folder there. An older version of this app also put `chatterbox` and `S3Tokenizer` folders there on a Mac.
 
 ## Questions
 
@@ -72,11 +73,16 @@ Delete this folder. The "My voice" model is in `.cache/huggingface/hub` in your 
 | [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) | English and Hindi voices | Apache 2.0 |
 | [Piper](https://github.com/OHF-Voice/piper1-gpl) | Runs the Nepali voices | GPL 3.0 |
 | [Piper voices](https://huggingface.co/rhasspy/piper-voices) | Nepali voice 1 (trained on CC0 recordings), voices 2 to 4 (trained on [CC BY-SA 4.0 recordings](https://www.openslr.org/43/)) | See each voice's card |
-| [Chatterbox](https://github.com/resemble-ai/chatterbox) | "My voice" | MIT |
+| [Swar](https://github.com/Naamche-Labs/swar) by Naamche Labs | "My voice" in Nepali | Model CC BY-SA 4.0, code MIT |
+| [Vocos](https://huggingface.co/charactr/vocos-mel-24khz) | Turns Swar's output into sound | MIT |
+| [VoxCPM2](https://huggingface.co/openbmb/VoxCPM2) | "My voice" in English and Hindi on a Mac | Apache 2.0 |
+| [Chatterbox](https://github.com/resemble-ai/chatterbox) | "My voice" in English and Hindi on Windows | MIT |
 
 ## License
 
-The code in this repository is under the [MIT license](LICENSE). The voices and the software that setup downloads are not part of it and keep their own licenses, listed above. Nepali voices 2 to 4 need credit: "Google Nepali TTS data (CC BY-SA 4.0) and Hi-Fi TTS (CC BY 4.0)".
+The code in this repository, apart from `swar/`, is under the [MIT license](LICENSE). The voices and the software that setup downloads are not part of it and keep their own licenses, listed above. Nepali voices 2 to 4 need credit: "Google Nepali TTS data (CC BY-SA 4.0) and Hi-Fi TTS (CC BY 4.0)". If you publish audio made with the Nepali "My voice", credit "Swar by Naamche Labs (CC BY-SA 4.0)".
+
+The `swar/` folder holds text code and word lists copied from Swar, with their own licenses inside.
 
 ## For developers
 

@@ -4,7 +4,7 @@ kokoro-onnx==0.6.1
 piper-tts==1.9.2
 soundfile==0.14.0
 imageio-ffmpeg==0.8.2
-# Apple-chip Mac: "My voice"
+# Apple-chip Mac: "My voice" in English and Hindi
 mlx-audio==0.6.13; sys_platform == "darwin"
 mlx==0.33.0; sys_platform == "darwin"
 transformers==5.27.1; sys_platform == "darwin"

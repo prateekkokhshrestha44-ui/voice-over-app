@@ -1,7 +1,7 @@
 """Voice Over app: a small web page served only to this computer. Run start.command (Mac) or start.bat (Windows)."""
 import json, os, re, sys, threading, time, traceback, uuid, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import unquote
+from urllib.parse import parse_qsl, unquote
 import engine
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -15,6 +15,14 @@ jobs = {}
 
 def find(file):
     return next((p for d in (OUT, NEW) if os.path.isfile(p := os.path.join(d, file))), None)
+
+
+def borrowed(lang):
+    """None: no recording to use. '': recorded in this language. Otherwise the language of the recording used instead ('?' if unknown)."""
+    p = engine.recording('me', lang)
+    if not p: return None
+    l = os.path.relpath(p, engine.MY_VOICES).split(os.sep)[0]
+    return '' if l == lang else l if l in engine.LANGS else '?'
 
 
 def unsaved():
@@ -43,6 +51,8 @@ def run(job, text, voice, speed, lang, pauses):
                            lambda d, t: job.update(done=d, total=t))
         forget(old)                                      # only now that the new one is ready
         job.update(name=name, seconds=round(secs, 1), state='ready')
+    except engine.Problem as e:
+        job.update(state='failed', error=str(e))
     except Exception:
         traceback.print_exc()
         job.update(state='failed', error='Something went wrong while making the audio. The details are in the window the app was started from.')
@@ -63,14 +73,14 @@ class App(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if not self.allowed(): return self.reply(403, {'error': 'Not allowed'})
-        path = unquote(self.path.split('?')[0])
+        path, _, query = self.path.partition('?'); path, query = unquote(path), dict(parse_qsl(query))
         if path == '/':
             return self.reply(200, open(os.path.join(HERE, 'index.html'), 'rb').read(), 'text/html; charset=utf-8')
         if path == '/api/voices':
-            return self.reply(200, {'mine': os.path.isfile(engine.MY_VOICE), 'langs': engine.LANGS, 'voices':
+            return self.reply(200, {'mine': {l: borrowed(l) for l in engine.LANGS}, 'saved': {l: engine.saved_voices(l) for l in engine.LANGS}, 'langs': engine.LANGS, 'voices':
                 {l: [{'id': i, 'name': n, 'about': a} for i, n, a in v] for l, v in engine.VOICES.items()}})
-        if path == '/my-voice.wav' and os.path.isfile(engine.MY_VOICE):
-            return self.audio(engine.MY_VOICE)
+        if path == '/my-voice.wav' and query.get('lang') in engine.LANGS and (p := engine.recording(query.get('voice', 'me'), query['lang'])):
+            return self.audio(p)
         if path.startswith('/api/jobs/'):
             job = jobs.get(path.rsplit('/', 1)[1])
             return self.reply(200, job) if job else self.reply(404, {'error': 'Not found'})
@@ -95,14 +105,24 @@ class App(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.allowed(): return self.reply(403, {'error': 'Not allowed'})
         if self.path == '/api/my-voice':
-            size = int(self.headers.get('Content-Length', 0))
+            size, lang = int(self.headers.get('Content-Length', 0)), self.headers.get('X-Lang')
+            if lang not in engine.LANGS: return self.reply(400, {'error': 'Please choose a language from the list.'})
             if size > 50_000_000: return self.reply(413, {'error': 'That file is too big. Please use a clip of about 20 seconds.'})
-            problem = engine.save_recording(self.rfile.read(size))
+            problem = engine.save_recording(self.rfile.read(size), lang, unquote(self.headers.get('X-Script', '')))
             return self.reply(400, {'error': problem}) if problem else self.reply(200, {'ok': True})
         if self.path.startswith('/api/save/'):
             name = self.path[10:]
             ok = NAME.fullmatch(name + '.mp3') and keep(name)
             return self.reply(200, {'ok': True}) if ok else self.reply(404, {'error': 'This voice over is no longer there. A newer one replaced it.'})
+        if self.path in ('/api/save-voice', '/api/delete-voice'):
+            try:
+                d = json.loads(self.rfile.read(min(int(self.headers.get('Content-Length', 0)), 10_000))); lang, value = d['lang'], str(d['value'])
+                if lang not in engine.LANGS: raise ValueError
+            except (ValueError, KeyError, TypeError): return self.reply(400, {'error': 'The request was not understood.'})
+            if self.path == '/api/delete-voice':
+                return self.reply(200, {'ok': True}) if engine.delete_voice(lang, value) else self.reply(404, {'error': 'This saved voice is no longer there.'})
+            new, problem = engine.save_voice(lang, value)
+            return self.reply(400, {'error': problem}) if problem else self.reply(200, {'id': new})
         if self.path != '/api/make': return self.reply(404, {'error': 'Not found'})
         try:
             size = int(self.headers.get('Content-Length', 0))

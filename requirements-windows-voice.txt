@@ -1,4 +1,4 @@
-# Windows: "My voice", in its own environment because it needs older packages
+# Windows: "My voice" in English and Hindi, in its own environment because it needs older packages
 chatterbox-tts==0.1.7
 soundfile==0.14.0
 setuptools<81

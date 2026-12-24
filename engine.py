@@ -1,14 +1,16 @@
-"""Turns a script into speech on this computer: Kokoro and Piper for ready-made voices, Chatterbox for your own. Nothing is sent online."""
-import json, os, re, shutil, subprocess, tempfile, threading
+"""Turns a script into speech on this computer: Kokoro and Piper for ready-made voices; for your own, Swar (Nepali), VoxCPM2 (Mac) and Chatterbox (Windows). Nothing is sent online."""
+import json, os, re, shutil, subprocess, tempfile, threading, uuid
 import numpy as np, soundfile as sf
 
 LIB = os.environ.get('LIB', os.path.expanduser('~/lemo-opuscar'))
 HERE = os.path.dirname(os.path.abspath(__file__))
-MY_VOICE = os.path.join(HERE, 'my-voice', 'recording.wav')
+MY_VOICES = os.path.join(HERE, 'my-voice')            # <language>/recording.wav is the latest one; saved ones are <language>/<id>.wav, each with its name in <id>.json
 WINDOWS = os.name == 'nt'
 def _python(env): return os.path.join(HERE, env, *(('Scripts', 'python.exe') if WINDOWS else ('bin', 'python')))
 MAIN_PYTHON = _python('.venv')
-CLONE_PYTHON = _python('.venv-voice') if WINDOWS else MAIN_PYTHON      # Windows needs older packages for this model
+CLONE_PYTHON = _python('.venv-voice')                                 # Windows only
+SWAR_PYTHON, SWAR_MODEL = _python('.venv-swar'), os.path.join(HERE, 'models', 'swar', 'swar.pt')      # Nepali in your own voice
+VOX_MODEL = os.path.join(HERE, 'models', 'voxcpm2', 'model.safetensors')      # English and Hindi in your own voice, Mac only
 KOKORO = os.path.join(HERE, 'models')                                  # setup puts the files here; else use Lemo-Opuscar's copy
 if not os.path.isfile(os.path.join(KOKORO, 'kokoro-v1.0.onnx')): KOKORO = os.path.join(LIB, 'core', 'tts')
 try:
@@ -82,6 +84,55 @@ def split_own(text, limit=200):
     return out
 
 
+def recording(voice, lang):
+    """The recording to copy: 'me' is the latest one, 'me-<id>' a saved one. None if there is none."""
+    if voice != 'me':
+        p = os.path.join(MY_VOICES, lang, voice[3:] + '.wav')
+        return p if re.fullmatch(r'me-[0-9a-f]{8}', voice) and os.path.isfile(p) else None
+    # no recording in this language yet: borrow another one, except for Nepali, which needs Nepali speech
+    places = [lang] + ([''] if lang == 'ne' else ['', *(l for l in LANGS if l != lang)])     # '' is where older versions kept the only recording
+    return next((p for l in places if os.path.isfile(p := os.path.join(MY_VOICES, l, 'recording.wav'))), None)
+
+
+def saved_voices(lang):
+    d = os.path.join(MY_VOICES, lang); out = []
+    for f in os.listdir(d) if os.path.isdir(d) else []:
+        if f.endswith('.json') and recording(v := 'me-' + f[:-5], lang):
+            with open(os.path.join(d, f), encoding='utf-8') as h: out.append({'id': v, 'name': json.load(h)['name']})
+    return sorted(out, key=lambda v: v['name'].lower())
+
+
+def save_voice(lang, name):
+    """Keeps the latest recording under a name, so a new recording does not replace it. Returns (id, problem)."""
+    name = re.sub(r'\s+', ' ', name).strip()[:40]
+    if not name: return None, 'Please type a name for this voice.'
+    if any(v['name'].lower() == name.lower() for v in saved_voices(lang)): return None, 'You already have a saved voice with this name. Please choose another name.'
+    d, new = os.path.join(MY_VOICES, lang), uuid.uuid4().hex[:8]
+    with _lock:
+        if not os.path.isfile(os.path.join(d, 'recording.wav')): return None, f'Please record your voice in {LANGS[lang]} first.'
+        for x in ('.wav', '.txt'):
+            if os.path.isfile(os.path.join(d, 'recording' + x)): shutil.copyfile(os.path.join(d, 'recording' + x), os.path.join(d, new + x))
+        with open(os.path.join(d, new + '.json'), 'w', encoding='utf-8') as f: json.dump({'name': name}, f, ensure_ascii=False)
+    return 'me-' + new, None
+
+
+def delete_voice(lang, voice):
+    p = recording(voice, lang) if voice != 'me' else None
+    if not p: return False
+    with _lock:
+        for x in ('.json', '.txt', '.wav'):
+            if os.path.isfile(p[:-4] + x): os.unlink(p[:-4] + x)
+    return True
+
+
+def own_ready(lang):
+    need = (SWAR_PYTHON, SWAR_MODEL) if lang == 'ne' else (CLONE_PYTHON,) if WINDOWS else (MAIN_PYTHON, VOX_MODEL)
+    return all(os.path.isfile(p) for p in need)
+
+
+def is_mine(voice): return voice == 'me' or voice.startswith('me-')
+
+
 def check(text, voice, speed, lang='en', pauses=1.0):
     """Returns a plain-language problem, or None."""
     if not re.search(r'\w', text): return 'Please paste a script first.'
@@ -90,9 +141,9 @@ def check(text, voice, speed, lang='en', pauses=1.0):
     if lang == 'en' and deva: return 'This script has Hindi or Nepali text. Please change the language above.'
     if lang != 'en' and not deva: return f'Please write the {LANGS[lang]} script in Devanagari letters, or change the language to English.'
     if len(text) > 50000: return 'This script is very long. Please split it into parts of under 50,000 characters.'
-    if voice == 'me':
-        if not os.path.isfile(CLONE_PYTHON): return '"My voice" is not installed. Please run the setup file again.'
-        if not os.path.isfile(MY_VOICE): return 'Please record your voice first.'
+    if is_mine(voice):
+        if not own_ready(lang): return '"My voice" is not installed for this language. Please run the setup file again.'
+        if not recording(voice, lang): return 'Please record your voice in Nepali first.' if voice == 'me' and lang == 'ne' else 'Please record your voice first.' if voice == 'me' else 'This saved voice is no longer there. Please choose another one.'
     elif voice not in {v[0] for v in VOICES[lang]}: return 'Please choose a voice from the list.'
     if not 0.5 <= pauses <= 2: return 'Pauses must be between 0.5 and 2.'
     if not 0.7 <= speed <= 1.3: return 'Speed must be between 0.7 and 1.3.'
@@ -114,6 +165,10 @@ def trim(a, sr):
     return a[max(0, nz[0] - int(.03 * sr)): nz[-1] + int(.08 * sr)] if len(nz) else a
 
 
+class Problem(Exception):
+    """Something the person can fix; the page shows the message as it is."""
+
+
 class Worker:
     """Keeps a model that needs the app's own .venv running between parts, and closes it after 10 idle minutes to free memory."""
     def __init__(self, python, script): self.python, self.script, self.proc, self.timer = python, script, None, None
@@ -126,6 +181,7 @@ class Worker:
         try:
             self.proc.stdin.write(json.dumps({**request, 'out': tmp}) + '\n'); self.proc.stdin.flush()
             reply = json.loads(self.proc.stdout.readline() or '{"ok": false, "error": "the voice model stopped"}')
+            if reply.get('problem'): raise Problem(reply['problem'])
             if not reply['ok']: raise RuntimeError(reply['error'])
             return sf.read(tmp, dtype='float32')
         finally:
@@ -137,13 +193,15 @@ class Worker:
             if self.proc: self.proc.stdin.close(); self.proc.wait(); self.proc = None
 
 
-clone, piper = Worker(CLONE_PYTHON, 'clone_worker.py'), Worker(MAIN_PYTHON, 'piper_worker.py')
+clone, piper, swar = Worker(CLONE_PYTHON, 'clone_worker.py'), Worker(MAIN_PYTHON, 'piper_worker.py'), Worker(SWAR_PYTHON, 'swar_worker.py')
+vox = Worker(MAIN_PYTHON, 'vox_worker.py')
 
 
-def save_recording(data):
-    """Stores a browser recording or an audio file as the voice to copy. The old one is deleted, but only once the new one is good. Returns a problem, or None."""
-    os.makedirs(os.path.dirname(MY_VOICE), exist_ok=True)
-    new = MY_VOICE[:-4] + '.new.wav'
+def save_recording(data, lang, script=''):
+    """Stores a browser recording or an audio file as the voice to copy in this language. The old one is deleted, but only once the new one is good. `script` is the text that was read, if known.
+    Returns a problem, or None."""
+    d = os.path.join(MY_VOICES, lang); os.makedirs(d, exist_ok=True)
+    mine, new = os.path.join(d, 'recording.wav'), os.path.join(d, 'recording.new.wav')
     # -t 30: the model learns from the first seconds only; loudnorm evens out quiet microphones
     p = subprocess.run([FFMPEG, '-y', '-loglevel', 'error', '-i', 'pipe:0', '-vn', '-t', '30', '-ac', '1', '-af', 'highpass=f=70,loudnorm=I=-20', '-ar', '24000', new], input=data)
     if p.returncode:
@@ -156,10 +214,11 @@ def save_recording(data):
     if problem: os.unlink(new); return problem
     a = trim(a, sr)                                     # start at the first word: the model only studies the opening seconds
     sf.write(new, a, sr)
-    with _lock:                                         # the new recording takes the old one's place; nothing older is kept
-        os.replace(new, MY_VOICE)
-        for f in os.listdir(os.path.dirname(MY_VOICE)):
-            if f != os.path.basename(MY_VOICE): os.unlink(os.path.join(os.path.dirname(MY_VOICE), f))
+    with _lock:                                         # the new recording takes the old one's place; only voices saved by name stay
+        os.replace(new, mine)
+        if os.path.exists(mine[:-4] + '.txt'): os.unlink(mine[:-4] + '.txt')
+        if script.strip():
+            with open(mine[:-4] + '.txt', 'w', encoding='utf-8') as f: f.write(script)
 
 
 def trim_own(a, sr):
@@ -178,25 +237,35 @@ def level(a):
     return a
 
 
+def words_read(ref):
+    """The text that was read in a recording, if the app knows it."""
+    if not os.path.isfile(ref[:-4] + '.txt'): return ''
+    with open(ref[:-4] + '.txt', encoding='utf-8') as f: return f.read()
+
+
 def make(text, voice, speed, base, lang='en', pauses=1.0, progress=lambda done, total: None):
     """Writes base.wav and base.mp3; returns the length in seconds."""
-    mine = voice == 'me'
+    mine = is_mine(voice)
+    ref = recording(voice, lang) if mine else None
+    stretch = mine or voice.startswith('ne-')           # these have no reliable speed control: stretch at the end, same pitch
     chunks, audio, sr = split_own(text) if mine else split_script(text), [], 24000
     with _lock:
         progress(0, len(chunks))
         for i, (chunk, pause) in enumerate(chunks):
-            if mine: a, sr = clone.speak(text=chunk, lang=lang, ref=MY_VOICE)
-            elif voice.startswith('ne-'): a, sr = piper.speak(text=chunk, voice=voice, speed=speed)
+            if mine and lang == 'ne': a, sr = swar.speak(text=chunk, ref=ref, script=words_read(ref))
+            elif mine and not WINDOWS: a, sr = vox.speak(text=chunk, lang=lang, ref=ref)
+            elif mine: a, sr = clone.speak(text=chunk, lang=lang, ref=ref)
+            elif voice.startswith('ne-'): a, sr = piper.speak(text=chunk, voice=voice)
             else: a, sr = model().create(chunk, voice=voice, speed=speed, lang=lang if lang != 'en' else 'en-gb' if voice[0] == 'b' else 'en-us')
             audio.append(level(trim_own(a, sr)) if mine else trim(a, sr))
             # own voice is stretched afterwards, so allow for that here and the pause stays as chosen
-            if i < len(chunks) - 1: audio.append(np.zeros(int(pause * pauses * (speed if mine else 1) * sr), dtype=np.float32))
+            if i < len(chunks) - 1: audio.append(np.zeros(int(pause * pauses * (speed if stretch else 1) * sr), dtype=np.float32))
             progress(i + 1, len(chunks))
     full = np.concatenate(audio)
     peak = np.abs(full).max()
     if peak > 0: full = full * (0.89 / peak)
     sf.write(base + '.wav', full, sr)
-    if mine and speed != 1:                            # Chatterbox has no speed control: stretch without changing pitch
+    if stretch and speed != 1:
         subprocess.run([FFMPEG, '-y', '-loglevel', 'error', '-i', base + '.wav', '-af', f'atempo={speed}', base + '.tmp.wav'], check=True)
         os.replace(base + '.tmp.wav', base + '.wav')
     subprocess.run([FFMPEG, '-y', '-loglevel', 'error', '-i', base + '.wav', '-b:a', '192k', base + '.mp3'], check=True)

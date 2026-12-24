@@ -15,4 +15,5 @@ piper-voices/
 # made by setup
 .tools/
 .venv-voice/
+.venv-swar/
 models/
